@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.5"
+    PostgrestVersion: "14.17"
   }
   public: {
     Tables: {
@@ -26,6 +26,7 @@ export type Database = {
           severity: string
           target: string
         }
+        ComputedFields: never
         Insert: {
           action: string
           actor_email?: string
@@ -71,6 +72,7 @@ export type Database = {
           vendor_id: string | null
           vendor_name: string
         }
+        ComputedFields: never
         Insert: {
           bid_increment?: number
           category?: string
@@ -122,6 +124,7 @@ export type Database = {
           created_at: string
           id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           auction_id: string
@@ -165,6 +168,7 @@ export type Database = {
           title: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           buyer_id?: string | null
           buyer_name?: string
@@ -214,6 +218,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           account_type?: string
           cnic_number?: string | null
@@ -258,6 +263,7 @@ export type Database = {
           topic: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           against?: string
           created_at?: string
@@ -298,6 +304,7 @@ export type Database = {
           vendor_id: string
           vendor_name: string
         }
+        ComputedFields: never
         Insert: {
           buyer_id: string
           buyer_name?: string
@@ -339,6 +346,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           battery?: number
           created_at?: string
@@ -381,6 +389,7 @@ export type Database = {
           id: string
           sender_id: string
         }
+        ComputedFields: never
         Insert: {
           body: string
           conversation_id: string
@@ -417,6 +426,7 @@ export type Database = {
           unit_price: number
           vendor_name: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -471,6 +481,7 @@ export type Database = {
           total_amount: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           buyer_email: string
           buyer_id: string
@@ -532,6 +543,7 @@ export type Database = {
           updated_at: string
           vendor_status: string
         }
+        ComputedFields: never
         Insert: {
           account_type?: string
           city?: string | null
@@ -578,6 +590,7 @@ export type Database = {
           vendor_id: string
           vendor_name: string | null
         }
+        ComputedFields: never
         Insert: {
           amount: number
           created_at?: string
@@ -625,6 +638,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           asking_price: number
           battery?: number
@@ -662,6 +676,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -696,6 +711,7 @@ export type Database = {
           vendor_id: string
           vendor_name: string
         }
+        ComputedFields: never
         Insert: {
           category?: string
           city?: string
@@ -746,6 +762,7 @@ export type Database = {
           product_name: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
