@@ -37,7 +37,7 @@ export const startCheckout = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => checkoutSchema.parse(data))
   .handler(async ({ data, context }): Promise<CheckoutResult> => {
-    const { supabase, userId } = context;
+    const { userId } = context;
 
     // Prices, names and stock come from the saved listings, never from the browser.
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -80,24 +80,15 @@ export const startCheckout = createServerFn({ method: "POST" })
     const total = lines.reduce((sum, i) => sum + i.price * i.qty, 0);
     if (!(total > 0)) throw new Error("Order total must be greater than zero");
 
-    // Take the units out of stock; the stock check stops two buyers taking the last one.
-    for (const line of lines) {
-      if (line.stock === null) continue;
-      const { data: updated, error: stockError } = await supabaseAdmin
-        .from("vendor_products")
-        .update({ stock: line.stock - line.qty })
-        .eq("id", line.id)
-        .eq("stock", line.stock)
-        .select("id");
-      if (stockError) throw new Error(stockError.message);
-      if (!updated?.length) throw new Error(`Stock for ${line.name} just changed. Please try again.`);
-    }
-
     const txnRef = `T${Date.now()}${Math.floor(Math.random() * 900 + 100)}`;
+    const { getJazzCashConfig, buildCheckoutFields } = await import("./jazzcash.server");
+    const config = data.method === "online" ? getJazzCashConfig() : null;
+    // Units are only held when the order can actually be paid for or collected.
+    const takeStock = data.method === "store" || config !== null;
 
-    const { data: order, error } = await supabase
-      .from("orders")
-      .insert({
+    // One database step saves the order and takes the stock together, or does neither.
+    const { data: orderId, error } = await supabaseAdmin.rpc("place_order", {
+      p_order: {
         buyer_id: userId,
         buyer_name: data.name,
         buyer_phone: data.phone,
@@ -105,36 +96,29 @@ export const startCheckout = createServerFn({ method: "POST" })
         delivery_address: data.address ?? null,
         payment_method: data.method,
         total_amount: total,
-        currency: "PKR",
         status: data.method === "store" ? "reserved" : "pending",
         payment_status: data.method === "store" ? "pay_on_collection" : "unpaid",
         gateway: data.method === "store" ? null : "jazzcash",
         gateway_txn_ref: data.method === "store" ? null : txnRef,
-      })
-      .select("id")
-      .single();
-
-    if (error || !order) throw new Error(error?.message ?? "Could not create the order");
-
-    const { error: itemsError } = await supabase.from("order_items").insert(
-      lines.map((i) => ({
-        order_id: order.id,
+      },
+      p_items: lines.map((i) => ({
         product_id: i.id,
         product_name: i.name,
         unit_price: i.price,
         qty: i.qty,
         vendor_name: i.vendor ?? null,
         image_url: i.image ?? null,
+        is_listing: i.stock !== null,
       })),
-    );
-    if (itemsError) throw new Error(itemsError.message);
+      p_take_stock: takeStock,
+    });
+    if (error || !orderId) throw new Error(error?.message ?? "Could not create the order");
+    const order = { id: orderId };
 
     if (data.method === "store") {
       return { kind: "reserved", orderId: order.id };
     }
 
-    const { getJazzCashConfig, buildCheckoutFields } = await import("./jazzcash.server");
-    const config = getJazzCashConfig();
     if (!config) {
       return {
         kind: "unavailable",

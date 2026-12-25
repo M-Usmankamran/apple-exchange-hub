@@ -55,6 +55,12 @@ async function handleReturn(request: Request): Promise<Response> {
     return new Response("Could not record payment", { status: 500 });
   }
 
+  // A failed payment gives the held units back to the listing (once per order).
+  if (order && outcome !== "paid" && outcome !== "pending") {
+    const { error: releaseError } = await supabaseAdmin.rpc("release_order_stock", { p_order: order.id });
+    if (releaseError) console.error(`Stock release failed for order ${order.id}: ${releaseError.message}`);
+  }
+
   const origin = new URL(request.url).origin;
   const target = order
     ? `${origin}/order/${order.id}?payment=${outcome}`

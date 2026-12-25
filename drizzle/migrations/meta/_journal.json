@@ -57,6 +57,13 @@
       "when": 1790720167257,
       "tag": "0007_buyer_requests_sell_exchange_wishlist",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798218304378,
+      "tag": "0008_secure_order_placement",
+      "breakpoints": true
     }
   ]
 }

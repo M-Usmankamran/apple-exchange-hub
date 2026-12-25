@@ -478,6 +478,7 @@ export type Database = {
           payment_method: string
           payment_status: string
           status: string
+          stock_released: boolean
           total_amount: number
           updated_at: string
         }
@@ -500,6 +501,7 @@ export type Database = {
           payment_method?: string
           payment_status?: string
           status?: string
+          stock_released?: boolean
           total_amount: number
           updated_at?: string
         }
@@ -521,6 +523,7 @@ export type Database = {
           payment_method?: string
           payment_status?: string
           status?: string
+          stock_released?: boolean
           total_amount?: number
           updated_at?: string
         }
@@ -788,7 +791,11 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      place_order: {
+        Args: { p_items: Json; p_order: Json; p_take_stock: boolean }
+        Returns: string
+      }
+      release_order_stock: { Args: { p_order: string }; Returns: boolean }
     }
     Enums: {
       app_role: "admin" | "vendor" | "user"

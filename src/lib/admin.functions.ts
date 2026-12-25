@@ -238,6 +238,11 @@ export const updateOrder = createServerFn({ method: "POST" })
             : { status: flow[Math.min(flow.indexOf(cur.status) + 1, flow.length - 1)] ?? "confirmed" };
     const { error } = await db.from("orders").update(patch).eq("id", data.id);
     if (error) throw new Error(error.message);
+    if (data.action === "refund" || data.action === "cancel") {
+      // Cancelled and refunded orders give their units back to the listing (once per order).
+      const { error: releaseError } = await db.rpc("release_order_stock", { p_order: data.id });
+      if (releaseError) throw new Error(releaseError.message);
+    }
     await writeAudit(db, context as any, {
       action: `Order ${data.action.replace("_", " ")}`,
       category: "payment",
