@@ -25,10 +25,11 @@ import {
   vendorById,
 } from "@/lib/marketplace-data";
 import { ProductCard } from "@/components/site/ProductCard";
+import { fetchVendorListing } from "@/lib/vendor-listing";
 
 export const Route = createFileRoute("/product/$id")({
-  loader: ({ params }) => {
-    const product = productById(params.id);
+  loader: async ({ params }) => {
+    const product = productById(params.id) ?? (await fetchVendorListing(params.id));
     if (!product) throw notFound();
     return { product };
   },
@@ -40,7 +41,7 @@ export const Route = createFileRoute("/product/$id")({
     }
     const { product } = loaderData;
     const title = `${product.name} ${product.storage} — ${formatPrice(product.price)} | AppleHub`;
-    const description = `${product.condition} ${product.name} (${product.storage}, ${product.color}) from a verified vendor in ${product.city}.`;
+    const description = `${product.condition} ${product.name} (${[product.storage, product.color].filter(Boolean).join(", ")}) from a verified vendor in ${product.city}.`;
     return {
       meta: [
         { title },
@@ -51,6 +52,15 @@ export const Route = createFileRoute("/product/$id")({
     };
   },
   component: ProductDetail,
+  errorComponent: () => (
+    <div className="mx-auto max-w-md px-4 py-24 text-center">
+      <h1 className="text-2xl font-bold">We couldn't load this listing</h1>
+      <p className="mt-2 text-sm text-muted-foreground">Please check your connection and try again.</p>
+      <Button asChild className="mt-6">
+        <Link to="/shop">Back to shop</Link>
+      </Button>
+    </div>
+  ),
   notFoundComponent: () => (
     <div className="mx-auto max-w-md px-4 py-24 text-center">
       <h1 className="text-2xl font-bold">Listing not found</h1>
@@ -70,6 +80,10 @@ function ProductDetail() {
   const { add } = useCart();
   const navigate = useNavigate();
   const [qty, setQty] = useState(1);
+  const [shot, setShot] = useState(0);
+  const soldOut = product.stock < 1;
+  const vendorName = product.vendorName ?? vendor?.name;
+  const mainImage = product.images[shot] ?? product.images[0];
 
   const unit = bulkPrice(product.price, qty);
   const total = unit * qty;
@@ -79,10 +93,10 @@ function ProductDetail() {
     add(
       {
         id: product.id,
-        name: `${product.name} ${product.storage}`,
+        name: product.live ? product.name : `${product.name} ${product.storage}`,
         vendorId: product.vendorId,
         price: product.price,
-        meta: `${product.condition} · ${product.color}`,
+        meta: [product.condition, product.color].filter(Boolean).join(" · "),
         image: product.images[0],
       },
       qty,
@@ -102,12 +116,32 @@ function ProductDetail() {
       </nav>
 
       <div className="mt-6 grid gap-10 lg:grid-cols-[1.1fr_1fr]">
-        <div className="overflow-hidden rounded-3xl border surface-tint shadow-soft">
-          <img
-            src={product.images[0]}
-            alt={product.name}
-            className="aspect-square w-full object-cover"
-          />
+        <div>
+          <div className="overflow-hidden rounded-3xl border surface-tint shadow-soft">
+            {mainImage ? (
+              <img src={mainImage} alt={product.name} className="aspect-square w-full object-cover" />
+            ) : (
+              <div className="grid aspect-square place-items-center text-sm text-muted-foreground">
+                No picture yet
+              </div>
+            )}
+          </div>
+          {product.images.length > 1 && (
+            <div className="mt-3 grid grid-cols-4 gap-3">
+              {product.images.map((src, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => setShot(i)}
+                  aria-label={`Show picture ${i + 1}`}
+                  aria-pressed={i === shot}
+                  className={`overflow-hidden rounded-xl border ${i === shot ? "ring-2 ring-primary" : "opacity-70 hover:opacity-100"}`}
+                >
+                  <img src={src} alt="" loading="lazy" className="aspect-square w-full object-cover" />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         <div>
@@ -121,7 +155,7 @@ function ProductDetail() {
           </div>
           <h1 className="mt-3 text-3xl font-bold">{product.name}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {product.model} &middot; {product.storage} &middot; {product.color}
+            {[product.model, product.storage, product.color].filter(Boolean).join(" · ")}
             {product.batteryHealth ? ` · Battery ${product.batteryHealth}%` : ""}
           </p>
 
@@ -165,16 +199,19 @@ function ProductDetail() {
                 +
               </button>
             </div>
-            <span className="text-xs text-muted-foreground">{product.stock} in stock</span>
+            <span className="text-xs text-muted-foreground">
+              {soldOut ? "Out of stock" : `${product.stock} in stock`}
+            </span>
           </div>
 
           <div className="mt-5 flex flex-wrap gap-3">
-            <Button size="lg" onClick={addToCart}>
+            <Button size="lg" onClick={addToCart} disabled={soldOut}>
               Add to cart &middot; {formatPrice(total)}
             </Button>
             <Button
               size="lg"
               variant="outline"
+              disabled={soldOut}
               onClick={() => {
                 addToCart();
                 navigate({ to: "/checkout" });
@@ -195,7 +232,7 @@ function ProductDetail() {
                   {
                     user_id: u.user.id,
                     product_id: product.id,
-                    product_name: `${product.name} ${product.storage}`,
+                    product_name: product.live ? product.name : `${product.name} ${product.storage}`,
                     price: product.price,
                     image_url: product.images[0] ?? null,
                   },
@@ -222,22 +259,24 @@ function ProductDetail() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="flex items-center gap-2 font-semibold">
-                  <Store className="size-4" /> {vendor?.name}
+                  <Store className="size-4" /> {vendorName}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {vendor?.area}, {vendor?.city}
+                  {product.live ? product.city : `${vendor?.area}, ${vendor?.city}`}
                 </p>
-                <p className="mt-2 flex items-center gap-3 text-xs text-muted-foreground">
-                  <span className="flex items-center gap-1">
-                    <Star className="size-3 fill-warning text-warning" /> {vendor?.rating} (
-                    {vendor?.reviews})
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <MapPin className="size-3" /> {product.distanceKm} km
-                  </span>
-                </p>
+                {!product.live && (
+                  <p className="mt-2 flex items-center gap-3 text-xs text-muted-foreground">
+                    <span className="flex items-center gap-1">
+                      <Star className="size-3 fill-warning text-warning" /> {vendor?.rating} (
+                      {vendor?.reviews})
+                    </span>
+                    <span className="flex items-center gap-1">
+                      <MapPin className="size-3" /> {product.distanceKm} km
+                    </span>
+                  </p>
+                )}
               </div>
-              {vendor?.verified && (
+              {(product.live || vendor?.verified) && (
                 <Badge variant="outline" className="text-success">
                   Verified
                 </Badge>
@@ -245,7 +284,9 @@ function ProductDetail() {
             </div>
             <div className="mt-4 flex flex-wrap gap-2">
               <Button size="sm" variant="secondary" asChild>
-<Link to="/messages"><MessageCircle className="size-4" /> Message vendor</Link>
+                <Link to="/messages" search={product.live ? { product: product.id } : {}}>
+                  <MessageCircle className="size-4" /> Message vendor
+                </Link>
 </Button>
               <Button asChild size="sm" variant="outline">
                 <Link to="/vendors">View store</Link>

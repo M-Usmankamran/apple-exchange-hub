@@ -30,7 +30,7 @@ export function ProductCard({ product }: { product: Product }) {
       <div className="flex flex-1 flex-col gap-2 p-4">
         <h3 className="text-sm font-semibold leading-tight">{product.name}</h3>
         <p className="text-xs text-muted-foreground">
-          {product.storage} &middot; {product.color}
+          {[product.storage, product.color].filter(Boolean).join(" · ")}
           {product.batteryHealth ? ` · Battery ${product.batteryHealth}%` : ""}
         </p>
         <div className="mt-auto flex items-end justify-between gap-2 pt-2">
@@ -43,17 +43,19 @@ export function ProductCard({ product }: { product: Product }) {
             )}
           </div>
           <div className="text-right text-xs text-muted-foreground">
-            <p className="flex items-center justify-end gap-1">
-              <Star className="size-3 fill-warning text-warning" />
-              {product.rating}
-            </p>
+            {!product.live && (
+              <p className="flex items-center justify-end gap-1">
+                <Star className="size-3 fill-warning text-warning" />
+                {product.rating}
+              </p>
+            )}
             <p className="flex items-center justify-end gap-1">
               <MapPin className="size-3" />
-              {product.distanceKm} km
+              {product.live ? product.city : `${product.distanceKm} km`}
             </p>
           </div>
         </div>
-        <p className="truncate text-xs text-muted-foreground">{vendor?.name}</p>
+        <p className="truncate text-xs text-muted-foreground">{product.vendorName ?? vendor?.name}</p>
       </div>
     </Link>
   );

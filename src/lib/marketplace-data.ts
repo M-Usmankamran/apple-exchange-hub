@@ -12,6 +12,9 @@ export type Product = {
   originalPrice?: number;
   batteryHealth?: number;
   vendorId: string;
+  /** Set for listings saved by a real vendor account. */
+  vendorName?: string;
+  live?: boolean;
   city: string;
   distanceKm: number;
   rating: number;

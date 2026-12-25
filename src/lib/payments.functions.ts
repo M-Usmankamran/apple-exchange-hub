@@ -2,6 +2,9 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { productById, vendorById } from "@/lib/marketplace-data";
+import { priceOrderLine } from "@/lib/order-pricing";
+import { isVendorListingId } from "@/lib/vendor-listing";
 
 const itemSchema = z.object({
   id: z.string().min(1).max(120),
@@ -36,10 +39,58 @@ export const startCheckout = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<CheckoutResult> => {
     const { supabase, userId } = context;
 
-    const total = data.items.reduce((sum, i) => sum + i.price * i.qty, 0);
+    // Prices, names and stock come from the saved listings, never from the browser.
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const listingIds = data.items.map((i) => i.id).filter(isVendorListingId);
+    const { data: listings, error: listingsError } = listingIds.length
+      ? await supabaseAdmin
+          .from("vendor_products")
+          .select("id,title,price,stock,status,vendor_id,vendor_name")
+          .in("id", listingIds)
+      : { data: [], error: null };
+    if (listingsError) throw new Error(listingsError.message);
+
+    const lines = data.items.map((i) => {
+      if (isVendorListingId(i.id)) {
+        const row = (listings ?? []).find((l) => l.id === i.id);
+        if (!row || row.status !== "active") throw new Error(`${i.name} is no longer available.`);
+        if (row.vendor_id === userId) throw new Error("You can't order your own listing.");
+        const { unitPrice } = priceOrderLine({
+          listPrice: Number(row.price),
+          qty: i.qty,
+          stock: row.stock,
+          name: row.title,
+        });
+        return { ...i, name: row.title, price: unitPrice, vendor: row.vendor_name, stock: row.stock };
+      }
+      const sample = productById(i.id);
+      if (sample) {
+        const { unitPrice } = priceOrderLine({
+          listPrice: sample.price,
+          qty: i.qty,
+          stock: sample.stock,
+          name: sample.name,
+        });
+        return { ...i, price: unitPrice, vendor: vendorById(sample.vendorId)?.name, stock: null };
+      }
+      if (i.id.startsWith("custom-")) return { ...i, stock: null };
+      throw new Error(`${i.name} is no longer available.`);
+    });
+
+    const total = lines.reduce((sum, i) => sum + i.price * i.qty, 0);
     if (!(total > 0)) throw new Error("Order total must be greater than zero");
-    if (data.method === "store" && !data.address) {
-      // address optional for store collection
+
+    // Take the units out of stock; the stock check stops two buyers taking the last one.
+    for (const line of lines) {
+      if (line.stock === null) continue;
+      const { data: updated, error: stockError } = await supabaseAdmin
+        .from("vendor_products")
+        .update({ stock: line.stock - line.qty })
+        .eq("id", line.id)
+        .eq("stock", line.stock)
+        .select("id");
+      if (stockError) throw new Error(stockError.message);
+      if (!updated?.length) throw new Error(`Stock for ${line.name} just changed. Please try again.`);
     }
 
     const txnRef = `T${Date.now()}${Math.floor(Math.random() * 900 + 100)}`;
@@ -66,7 +117,7 @@ export const startCheckout = createServerFn({ method: "POST" })
     if (error || !order) throw new Error(error?.message ?? "Could not create the order");
 
     const { error: itemsError } = await supabase.from("order_items").insert(
-      data.items.map((i) => ({
+      lines.map((i) => ({
         order_id: order.id,
         product_id: i.id,
         product_name: i.name,

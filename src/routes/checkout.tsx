@@ -1,5 +1,8 @@
 import { useRequireAuth } from "@/components/site/AuthGate";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useMutation } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { startCheckout } from "@/lib/payments.functions";
 import { useState } from "react";
 import { CreditCard, Lock, Store } from "lucide-react";
 import { toast } from "sonner";
@@ -33,26 +36,54 @@ export const Route = createFileRoute("/checkout")({
 function Checkout() {
   const requireAuth = useRequireAuth();
   const { items, total, clear } = useCart();
+  const navigate = useNavigate();
+  const checkout = useServerFn(startCheckout);
   const [method, setMethod] = useState<"online" | "store">("online");
   const [agreed, setAgreed] = useState(false);
-  const [placed, setPlaced] = useState(false);
 
-  if (placed) {
-    return (
-      <div className="mx-auto max-w-md px-4 py-24 text-center">
-        <h1 className="text-2xl font-bold">Order placed</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Order <span className="font-medium">#AH-48219</span> is confirmed. Track it from
-          your dashboard.
-        </p>
-        <Button asChild className="mt-6">
-          <Link to="/dashboard/user">Go to dashboard</Link>
-        </Button>
-      </div>
-    );
-  }
+  const place = useMutation({
+    mutationFn: (form: { name: string; phone: string; email: string; address: string }) =>
+      checkout({
+        data: {
+          method,
+          ...form,
+          items: items.map((i) => ({
+            id: i.id,
+            name: i.name,
+            price: i.price,
+            qty: i.qty,
+            // Uploaded photos are too large to copy onto the order.
+            ...(i.image && !i.image.startsWith("data:") && i.image.length <= 2048
+              ? { image: i.image }
+              : {}),
+          })),
+        },
+      }),
+    onSuccess: (result) => {
+      clear();
+      if (result.kind === "redirect") {
+        const form = document.createElement("form");
+        form.method = "POST";
+        form.action = result.postUrl;
+        for (const [key, value] of Object.entries(result.fields)) {
+          const input = document.createElement("input");
+          input.type = "hidden";
+          input.name = key;
+          input.value = value;
+          form.appendChild(input);
+        }
+        document.body.appendChild(form);
+        form.submit();
+        return;
+      }
+      if (result.kind === "unavailable") toast.error(result.reason);
+      else toast.success("Order reserved");
+      void navigate({ to: "/order/$id", params: { id: result.orderId } });
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Could not place the order"),
+  });
 
-  if (items.length === 0) {
+  if (items.length === 0 && !place.isSuccess) {
     return (
       <div className="mx-auto max-w-md px-4 py-24 text-center">
         <h1 className="text-2xl font-bold">Nothing to check out</h1>
@@ -63,15 +94,21 @@ function Checkout() {
     );
   }
 
-  const submit = (e: React.FormEvent) => {
+  const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!requireAuth("Please sign in to place your order.")) return;
     if (!agreed) {
       toast.error("Please accept the Terms & Conditions to continue");
       return;
     }
-    clear();
-    setPlaced(true);
+    const fd = new FormData(e.currentTarget);
+    const field = (k: string) => String(fd.get(k) ?? "").trim();
+    place.mutate({
+      name: field("name"),
+      phone: field("phone"),
+      email: field("email"),
+      address: field("address"),
+    });
   };
 
   return (
@@ -85,12 +122,12 @@ function Checkout() {
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <div>
                 <Label htmlFor="name">Full name</Label>
-                <Input id="name" required maxLength={100} className="mt-1.5" />
+                <Input id="name" name="name" required maxLength={100} className="mt-1.5" />
               </div>
               <div>
                 <Label htmlFor="phone">Mobile number</Label>
                 <Input
-                  id="phone"
+                  id="phone" name="phone"
                   required
                   inputMode="numeric"
                   pattern="\d{11}"
@@ -105,11 +142,11 @@ function Checkout() {
               </div>
               <div className="sm:col-span-2">
                 <Label htmlFor="email">Email</Label>
-                <Input id="email" type="email" required maxLength={255} className="mt-1.5" />
+                <Input id="email" name="email" type="email" required maxLength={255} className="mt-1.5" />
               </div>
               <div className="sm:col-span-2">
                 <Label htmlFor="address">Delivery address</Label>
-                <Textarea id="address" required maxLength={300} className="mt-1.5" />
+                <Textarea id="address" name="address" required maxLength={300} className="mt-1.5" />
               </div>
             </div>
           </section>
@@ -142,32 +179,11 @@ function Checkout() {
             </div>
 
             {method === "online" ? (
-              <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                <div className="sm:col-span-2">
-                  <Label htmlFor="card">Card number</Label>
-                  <Input
-                    id="card"
-                    required
-                    inputMode="numeric"
-                    maxLength={19}
-                    placeholder="4242 4242 4242 4242"
-                    className="mt-1.5"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="exp">Expiry</Label>
-                  <Input id="exp" required placeholder="MM/YY" maxLength={5} className="mt-1.5" />
-                </div>
-                <div>
-                  <Label htmlFor="cvc">CVC</Label>
-                  <Input id="cvc" required inputMode="numeric" maxLength={4} className="mt-1.5" />
-                </div>
-                <p className="text-xs text-muted-foreground sm:col-span-2">
-                  Online payments are processed by an encrypted gateway. Verify the vendor
-                  and order details before paying — see the Terms &amp; Conditions for the
-                  online payment disclaimer.
-                </p>
-              </div>
+              <p className="mt-5 text-sm text-muted-foreground">
+                You&rsquo;ll be taken to JazzCash&rsquo;s secure page to pay. We never see or
+                store your card or wallet details. Check the vendor and order details before
+                paying — see the Terms &amp; Conditions for the online payment disclaimer.
+              </p>
             ) : (
               <p className="mt-5 text-sm text-muted-foreground">
                 Your order will be reserved for 48 hours. Visit the vendor&rsquo;s store,
@@ -208,9 +224,9 @@ function Checkout() {
             <span>Total</span>
             <span>{formatPrice(total)}</span>
           </div>
-          <Button type="submit" size="lg" className="mt-6 w-full">
+          <Button type="submit" size="lg" className="mt-6 w-full" disabled={place.isPending}>
             <Lock className="size-4" />
-            {method === "online" ? "Pay securely" : "Reserve order"}
+            {place.isPending ? "Placing order…" : method === "online" ? "Pay securely" : "Reserve order"}
           </Button>
         </aside>
       </form>
